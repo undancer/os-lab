@@ -29,8 +29,8 @@
 | [04-rootfs.md](04-rootfs.md) | 根文件系统：init 选择、用户与密码、overlay、自建 package、只读根 |
 | [05-boot-image.md](05-boot-image.md) | 启动链与镜像：U-Boot、genimage 分区、SD 卡镜像制作 |
 | [06-cross-arch.md](06-cross-arch.md) | 跨架构：aarch64 `virt`、RISC-V、树莓派板级适配 |
-| [07-alternatives.md](07-alternatives.md) | 其他路线：Yocto、LFS、live-build、Alpine、Arch、NixOS、OpenWrt 对比与选型 |
-| [08-reproducible-ci.md](08-reproducible-ci.md) | 可复现构建与 CI：下载缓存、容器化、产物校验 |
+| [07-alternatives.md](07-alternatives.md) | 其他路线：Yocto、LFS、live-build、Alpine、Arch、NixOS、OpenWrt，以及 k3os/Talos/Kairos 等不可变节点 OS 与选型 |
+| [08-reproducible-ci.md](08-reproducible-ci.md) | 可复现构建与 CI：下载缓存、容器化、产物校验、EarthBuild 构建、GitHub Actions 发布 |
 | [09-troubleshooting.md](09-troubleshooting.md) | 故障排查：按现象索引 |
 | [appendix/glossary.md](appendix/glossary.md) | 术语表 |
 

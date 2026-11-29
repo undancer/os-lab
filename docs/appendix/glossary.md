@@ -25,6 +25,12 @@
 | post-image 脚本 | 在镜像生成后执行的自定义脚本，常用于 genimage |
 | overlay（根文件系统覆盖） | 一个目录，其内容覆盖合并到 `output/target/` |
 | users table | 声明目标系统用户与组的表文件，构建时由 Buildroot 创建 |
+| Earthfile | Earthly 提出的构建描述文件，由 target 与容器内步骤组成，底层使用 BuildKit |
+| target（Earthfile） | Earthfile 中一组构建步骤的命名单元，可被 `FROM`、`COPY`、`BUILD` 引用 |
+| BuildKit | Docker 的构建引擎；EarthBuild 仍基于它，Dagger 1.0 已替换为自研引擎 |
+| EarthBuild | Earthly 停止活跃维护后的社区 fork，CLI 更名为 `earth` |
+| Dagger | 基于自研 DAG 引擎（1.0 起替换 BuildKit）的 CI/构建编排工具，Earthly 官方推荐的迁移方向 |
+| artifact attestation | 绑定产物摘要与构建身份（仓库、commit、workflow）的来源证明，GitHub Actions 可原生生成并校验 |
 
 ## 工具链与编译
 
