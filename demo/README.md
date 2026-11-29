@@ -2,6 +2,8 @@
 
 用 EarthBuild（Earthfile）演示同仓分层：`buildroot`、`kernel`、`initrd`、`rootfs`、`images` 各自有独立构建入口和产物，模块之间只通过产物契约交互。
 
+本目录是构建管线的最小验证，不是最终的节点 OS：配置用的是 Buildroot 官方 `qemu_x86_64_defconfig`，只作为验证基线，不代表项目目标平台（x86_64 服务器节点）的最终配置。节点镜像还需要分区表、bootloader、A/B 与更新代理，这些尚未实现，规划见 [../docs/05-boot-image.md](../docs/05-boot-image.md)。
+
 `kernel` 和 `rootfs` 现在是真正的 Buildroot 构建，不再是占位文件：
 
 - Buildroot `2025.02.20`
@@ -204,5 +206,6 @@ cat out/images.manifest
 ## 范围与限制
 
 - `kernel`、`rootfs` 是真实 Buildroot 产物；`initrd` 仍是占位。
+- 配置来自上游 `qemu_x86_64_defconfig` 加构建期 sed 修改，是验证基线；项目尚未落地 `BR2_EXTERNAL` 外部树与节点 defconfig。
 - `disk.img` 只是 ext4 根文件系统 + `/boot` 内容，没有分区表和 bootloader，不是可直接启动的最终镜像。启动链按 [../docs/05-boot-image.md](../docs/05-boot-image.md) 接 `genimage`。
 - 两套 Buildroot 构建各自独立，是为保持模块边界；换来的代价是首次构建时间更长。

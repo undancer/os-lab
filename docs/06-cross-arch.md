@@ -1,8 +1,8 @@
-# 06 跨架构与板级适配
+# 06 跨架构验证与移植参考
 
 ## 目标
 
-把同一套方法用到其他架构：在 QEMU 中跑 aarch64 与 RISC-V，并理解把系统落到树莓派这类真实板子时需要补哪些东西。
+主线交付是 x86_64 服务器节点；本章用于验证同一套构建方法在其他架构上仍然成立：在 QEMU 中跑 aarch64 与 RISC-V，并以树莓派为例说明移植到真实板卡时需要补哪些东西。这些内容属于移植参考，不是本项目的交付目标。
 
 ## 前置条件
 
@@ -81,7 +81,7 @@ cat /proc/cpuinfo | head
 - 串口通常是 `ttyS0`，根设备是 `/dev/vda`。
 - RISC-V 的软件包支持不如 x86/ARM 完整，遇到缺包时先查 Buildroot 该版本的 `package/` 与上游支持情况，不要假定存在。
 
-## 3. 树莓派（真实硬件）
+## 3. 树莓派（板级移植示例，非目标平台）
 
 Buildroot 2025.02 提供以下 defconfig（以 `configs/` 目录实际文件为准）：
 
@@ -133,7 +133,21 @@ Target packages -> Hardware handling -> rpi-firmware
 - **cmdline.txt**：内核命令行，根分区设备名（板子上通常是 `/dev/mmcblk0p2`）。
 - **overlay**：把 `config.txt`、`cmdline.txt` 放进外部树统一管理，避免改 Buildroot 源码。
 
-## 4. 板级适配清单（新板子）
+## 4. 机型适配清单
+
+### 4.1 x86_64 服务器节点（主线）
+
+节点不需要设备树与 bootloader 烧录偏移，重点是 UEFI 与镜像布局：
+
+1. **固件**：UEFI 启动项、安全启动策略、串口或 IPMI 控制台重定向。
+2. **存储**：NVMe / SATA 驱动，`root=` 使用 `PARTUUID` 或 `/dev/disk/by-uuid`。
+3. **网络**：网卡驱动与固件（如需要），节点首批启动依赖的网络配置。
+4. **分区**：GPT + ESP，根分区只读，A/B 双分区与回滚策略（见 [05-boot-image.md](05-boot-image.md)）。
+5. **内核**：容器运行时与 k3s 需要的 cgroup、overlayfs、网络选项。
+
+当前仓库的 demo 只产出 ext4 根文件系统镜像，上述启动链与 A/B 布局尚未实现。
+
+### 4.2 跨架构板卡（移植参考）
 
 拿到一块新板，按顺序确认：
 
@@ -152,9 +166,9 @@ Target packages -> Hardware handling -> rpi-firmware
 
 - [ ] aarch64：`uname -m` 为 `aarch64`，QEMU 能登录
 - [ ] RISC-V：`uname -m` 为 `riscv64`，QEMU 能登录
-- [ ] 树莓派：`sdcard.img` 写入后板子能从串口/HDMI 启动
-- [ ] 目标系统 `cat /proc/cpuinfo` 与板型一致
-- [ ] 板级网络、存储、串口至少各验证一次
+- [ ] （移植参考）树莓派：`sdcard.img` 写入后板卡能从串口/HDMI 启动
+- [ ] 目标系统 `cat /proc/cpuinfo` 与架构/机型一致
+- [ ] 网络、存储、控制台至少各验证一次
 
 ## 常见问题
 
@@ -170,5 +184,5 @@ Target packages -> Hardware handling -> rpi-firmware
 ## 版本升级影响
 
 - QEMU defconfig 名称与 board 目录随版本可能新增或重命名，升级后先 `ls configs/ | grep qemu`。
-- 树莓派 defconfig 会跟随内核与固件版本更新；自定义内容应放在外部树，避免每次升级手工合并。
+- 板卡 defconfig 会跟随内核与固件版本更新；自定义内容应放在外部树，避免每次升级手工合并。
 - RISC-V 支持面逐版本扩大，升级后重新评估之前缺失的包是否已可用。

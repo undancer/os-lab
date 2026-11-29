@@ -2,11 +2,11 @@
 
 ## 目标
 
-让「同一份配置 + 同一版本」在两台机器上产出可比较的结果，并把构建放进容器与 CI，产物可追溯、可归档、可发布。
+让「同一份配置 + 同一版本」在两台机器上产出可比较的 x86_64 节点镜像，并把构建放进容器与 CI，产物可追溯、可归档、可发布。
 
 ## 前置条件
 
-- 已完成 [02-buildroot-config.md](02-buildroot-config.md)，所有定制都在外部树中。
+- 已完成 [02-buildroot-config.md](02-buildroot-config.md)，定制通过外部树管理（仓库当前尚未落地外部树，见第 02 章与 [demo/README.md](../demo/README.md)）。
 - 熟悉基本的 Docker 与 CI 概念；第 9 节还需要一个 GitHub 仓库与 Actions 使用经验。
 
 ## 1. 可复现的要素
@@ -63,7 +63,7 @@ BR2_DL_DIR="$WORK/dl"
 - 内核与 U-Boot 使用 `CUSTOM_VERSION_VALUE`，不用默认的「最新」。
 - 定期把 `output/images` 的 `sha256sum` 记录到版本发布说明，便于比对。
 
-基线 `qemu_x86_64_defconfig` 已打开 `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`：所有下载（包括自定义版本）都必须有有效 hash。给自定义版本补 hash 放在 `BR2_GLOBAL_PATCH_DIR`（基线为 `board/qemu/patches`），按 `<dir>/<pkg>/<version>/*.hash` 或 `<dir>/<pkg>/*.hash` 放置；没有 hash 时 CI 会直接失败，而不是悄悄跳过校验。
+验证基线 `qemu_x86_64_defconfig`（不是节点目标配置）已打开 `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`：所有下载（包括自定义版本）都必须有有效 hash。给自定义版本补 hash 放在 `BR2_GLOBAL_PATCH_DIR`（基线为 `board/qemu/patches`），按 `<dir>/<pkg>/<version>/*.hash` 或 `<dir>/<pkg>/*.hash` 放置；没有 hash 时 CI 会直接失败，而不是悄悄跳过校验。
 
 ## 4. 容器化构建
 

@@ -2,7 +2,7 @@
 
 ## 目标
 
-掌握 Buildroot 的三层配置：内置 `defconfig`、构建目录的 `.config`、以及 `BR2_EXTERNAL` 外部树。完成后你能把自定义配置、自建包、板级文件独立于 Buildroot 源码保存，升级 Buildroot 时只替换源码目录。
+掌握 Buildroot 的三层配置：内置 `defconfig`、构建目录的 `.config`、以及 `BR2_EXTERNAL` 外部树。完成后你能把自定义配置、自建包、节点/机型文件独立于 Buildroot 源码保存，升级 Buildroot 时只替换源码目录。
 
 ## 前置条件
 
@@ -116,7 +116,9 @@ make O="$WORK/out-qemu-x86_64" clean
 
 ## 5. 创建 BR2_EXTERNAL 外部树
 
-外部树用于存放所有「不属于 Buildroot 上游」的东西：自定义包、板级配置、内核片段、overlay、post-build 脚本。
+外部树用于存放所有「不属于 Buildroot 上游」的东西：自定义包、节点/机型配置、内核片段、overlay、post-build 脚本。
+
+本项目的目标平台是 x86_64 服务器节点，`qemu_x86_64_defconfig` 只是验证基线。节点配置应落在外部树的 `configs/` 下，不要直接改 Buildroot 上游的 `configs/qemu_x86_64_defconfig`；`board/` 用来放节点相关的内核片段、overlay 与 post-build/post-image 脚本。
 
 ### 目录结构
 
@@ -208,7 +210,7 @@ config BR2_PACKAGE_HELLO_VERSION
 
 ### 下载校验：hash 与全局补丁目录
 
-基线 `qemu_x86_64_defconfig` 已经打开 `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`（`Build options -> Advanced -> Force all downloads to have a valid hash`）。它的含义是：**所有**下载都必须至少有一个有效 hash，包括使用了自定义版本（`*_CUSTOM_VERSION`、自建包）的包。默认情况下 Buildroot 只强制校验没有自定义版本的包。
+验证基线 `qemu_x86_64_defconfig` 已经打开 `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`（`Build options -> Advanced -> Force all downloads to have a valid hash`）。它的含义是：**所有**下载都必须至少有一个有效 hash，包括使用了自定义版本（`*_CUSTOM_VERSION`、自建包）的包。默认情况下 Buildroot 只强制校验没有自定义版本的包。
 
 给自定义版本补 hash 的途径是 `BR2_GLOBAL_PATCH_DIR`（`Build options -> global patch and hash directories`，基线为 `board/qemu/patches`；这一项在 `Advanced` 子菜单之外）。它同时用于全局补丁与 hash，查找顺序为：
 

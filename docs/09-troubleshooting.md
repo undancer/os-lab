@@ -57,9 +57,10 @@ make <pkg>
 | 内核片段未合并 | `grep CONFIG_X output/build/linux-*/.config` | 检查 `BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES` 路径；文件不能是 CRLF |
 | 启动停在 `Waiting for root device` | `cat /proc/cmdline` 看不到（未启动）；查 QEMU/bootloader 参数 | 修正 `root=`；把存储驱动与文件系统驱动设为 `=y` 而非 `=m` |
 | 内核 panic 找不到 init | 根文件系统为空或 init 路径错 | 挂载镜像检查 `/sbin/init`；确认 `BR2_INIT_*` 与实际一致 |
-| 完全没有串口输出 | 接线、波特率、控制台参数 | 用 115200 8N1；确认 `console=` 与 UART 对应；树莓派检查 `enable_uart=1` |
-| 有 U-Boot 输出但内核不启动 | 文件未放到 boot 分区或名字不对 | U-Boot 下 `fatls mmc 0:1` 确认文件；检查 `bootcmd`/`bootargs` |
-| DTB 与板子不匹配 | 加载了错误 DTB | 换正确 DTS；确认 `BR2_LINUX_KERNEL_INTREE_DTS_NAME` |
+| 节点完全没有控制台输出 | 串口重定向、`console=` 或 IPMI 配置 | 确认节点串口/IPMI 可用；`console=` 与内核命令行一致 |
+| 有启动器输出但内核不启动 | ESP 中的内核路径或启动项不对 | 检查启动器配置与 `EFI/BOOT` 路径 |
+| （跨架构移植）有 U-Boot 输出但内核不启动 | 文件未放到 boot 分区或名字不对 | U-Boot 下 `fatls mmc 0:1` 确认文件；检查 `bootcmd`/`bootargs` |
+| （跨架构移植）DTB 与板卡不匹配 | 加载了错误 DTB | 换正确 DTS；确认 `BR2_LINUX_KERNEL_INTREE_DTS_NAME` |
 
 查看实际生效的内核配置（需启用 `CONFIG_IKCONFIG_PROC`）：
 
@@ -89,22 +90,23 @@ zcat /proc/config.gz | grep CONFIG_EXT4_FS
 | 时间不正确 | 无 RTC 或未同步 | 安装 NTP 客户端；或从 RTC 读取 |
 | 磁盘空间异常 | `df -h`、`du -sh /*` | 检查日志目录是否写满 tmpfs |
 
-## 6. 镜像与烧录
+## 6. 镜像与写盘
 
 | 现象 | 定位 | 修复 |
 | --- | --- | --- |
 | `genimage` 报文件缺失 | `ls output/images/` | 修正 `genimage.cfg` 中的 `files` 名称 |
 | 写入后无法启动 | `lsblk` 确认写的是整盘 | 对整盘 `dd`，不是分区；写前核对设备 |
-| 分区表异常 | `fdisk -l sdcard.img` | 检查 genimage 分区定义与偏移 |
-| 板子启动到一半重启 | 供电不足或内核崩溃 | 换电源；串口看内核日志最后一行 |
-| 镜像能挂载但不能启动 | 缺 bootloader 或 boot 分区标志 | 检查 `bootable`、bootloader 烧录偏移 |
+| 分区表异常 | `fdisk -l node.img` | 检查 genimage 的 GPT 分区定义与 GUID |
+| 节点启动到一半重启 | 供电、内存或内核崩溃 | 换电源/内存；通过串口或 IPMI 看内核日志最后一行 |
+| 镜像能挂载但不能启动 | 缺 bootloader 或 ESP 路径不对 | 检查 ESP 内容与 UEFI 启动项 |
+| （跨架构移植）写入后板卡无反应 | bootloader 偏移或格式不对 | 查板级文档的烧录偏移与格式 |
 
 ## 7. 定位流程建议
 
 遇到问题时按这个顺序收敛，避免一次改多个地方：
 
 1. 确认问题发生在哪一阶段：环境 → 下载 → 编译 → 启动 → 系统内。
-2. 用最小配置复现：`qemu_x86_64_defconfig` 是否正常。
+2. 用验证基线复现：`qemu_x86_64_defconfig` 是否正常（它不是节点目标配置）。
 3. 二分改动：把自定义配置逐项加回，找到第一个导致问题的项。
 4. 记录复现命令与完整报错，再查官方手册或邮件列表。
 5. 修复后从干净目录重建一次，确认不是缓存掩盖了问题。

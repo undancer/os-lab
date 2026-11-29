@@ -2,12 +2,12 @@
 
 ## 目标
 
-把 Buildroot 默认内核变成可控的内核：固定版本、叠加配置片段、加入设备树、按需编译模块并自动加载，并确认内核命令行正确。
+把 Buildroot 默认内核变成可控的内核：固定版本、叠加配置片段、按需编译模块并自动加载，并确认内核命令行正确。设备树只在跨架构移植时需要，本章把它标为移植参考。
 
 ## 前置条件
 
 - 已完成 [02-buildroot-config.md](02-buildroot-config.md)，外部树可用。
-- 下文路径以 `$BR2_EXTERNAL/board/qemu-x86_64/` 为例。
+- 主线目标是 x86_64 服务器节点；下文路径以验证基线的 `$BR2_EXTERNAL/board/qemu-x86_64/` 为例。
 
 ## 1. 内核从哪里来
 
@@ -99,9 +99,9 @@ CONFIG_VETH=y
 grep -E 'CONFIG_CGROUPS|CONFIG_BRIDGE' output/build/linux-*/.config
 ```
 
-## 3. 设备树（DTS）
+## 3. 设备树（DTS，跨架构移植参考）
 
-x86 不需要设备树；ARM、RISC-V 板级必须指定正确的 DTB。
+x86_64 节点用 ACPI 描述硬件，不需要设备树；只有 aarch64、RISC-V 等平台移植时才必须指定正确的 DTB。主线节点不需要本节。
 
 ```text
 Kernel -> Device Tree Support
@@ -179,9 +179,9 @@ modprobe dummy && lsmod | grep dummy
 
 内核命令行不写在 `.config` 里，而由启动方式提供：
 
-- QEMU：`start-qemu.sh` 中的 `-append "root=... console=ttyS0 ..."`
-- U-Boot：`bootargs` 环境变量或 `boot.scr` / `extlinux.conf`
-- 其他 bootloader：GRUB 的 `linux` 行等
+- x86_64 节点：UEFI 启动器（GRUB / systemd-boot）的配置，或直接写入启动项；当前 demo 尚未接入 bootloader
+- QEMU 验证基线：`start-qemu.sh` 中的 `-append "root=... console=ttyS0 ..."`
+- 跨架构移植：U-Boot 的 `bootargs` 环境变量或 `boot.scr` / `extlinux.conf`
 
 常见的两项：
 
@@ -190,7 +190,7 @@ root=/dev/sda rw console=ttyS0,115200
 ```
 
 - `root=` 必须与实际根设备一致；用 `PARTUUID=` 更稳，但需要先算出分区 UUID。
-- `console=` 与板子的串口一致；x86 QEMU 用 `ttyS0`，树莓派用 `ttyAMA0` 或 `ttyS0`（取决于启用哪个 UART）。
+- `console=` 与节点的控制台一致；x86_64 节点和 QEMU 常用 `ttyS0`，ARM 板卡才可能是 `ttyAMA0`（移植参考）。
 - 需要内核日志更详细时加 `loglevel=7 ignore_loglevel`。
 
 把 `CONFIG_IKCONFIG_PROC=y` 编进内核后，可在目标系统查看实际生效的配置：
@@ -203,7 +203,7 @@ zcat /proc/config.gz | grep CONFIG_IKCONFIG
 
 - [ ] `uname -r` 与配置的版本一致
 - [ ] `grep 关键项 output/build/linux-*/.config` 显示片段已合并
-- [ ] `/boot` 或 `output/images/` 中存在对应 DTB
+- [ ] （仅跨架构移植）`/boot` 或 `output/images/` 中存在对应 DTB
 - [ ] 启用的模块在 `/lib/modules/$(uname -r)` 中存在
 - [ ] `modprobe` 可加载，或重启后 `lsmod` 能看到自动加载的模块
 - [ ] `cat /proc/cmdline` 与预期一致
@@ -215,7 +215,7 @@ zcat /proc/config.gz | grep CONFIG_IKCONFIG
 | 片段不生效 | 路径写错或文件使用 CRLF | 用绝对路径；`file kernel.fragment` 确认是 ASCII text |
 | 改了内核配置重编却没变化 | 只改了 `output/build` 里的配置，未触发重建 | `make linux-rebuild` |
 | 启动卡在 `Waiting for root device` | 缺块设备驱动或 `root=` 错误 | 把驱动编进内核（`=y`），检查 `root=` |
-| DTB 未生成 | 未启用 `BR2_LINUX_KERNEL_DTS_SUPPORT` 或名字拼错 | 对照 `arch/*/boot/dts/` 下的实际文件名 |
+| DTB 未生成（跨架构移植） | 未启用 `BR2_LINUX_KERNEL_DTS_SUPPORT` 或名字拼错 | 对照 `arch/*/boot/dts/` 下的实际文件名 |
 | 模块找不到 | 内核版本变化导致路径不匹配 | 确认 `/lib/modules` 目录名与 `uname -r` 完全一致 |
 
 ## 版本升级影响

@@ -6,10 +6,10 @@
 
 | 术语 | 说明 |
 | --- | --- |
-| Buildroot | 基于 Make 的构建系统，用一份配置一次性产出交叉工具链、内核、根文件系统与镜像 |
+| Buildroot | 基于 Make 的构建系统，用一份配置一次性产出交叉工具链、内核、根文件系统与镜像；本项目用它构建 x86_64 节点镜像 |
 | defconfig | 只记录与默认值差异的最小配置集，适合纳入版本控制 |
 | `.config` | 当前生效的完整配置，由 defconfig 展开并叠加 menuconfig 修改 |
-| `BR2_EXTERNAL` | 外部树机制，把自定义包、板级配置、overlay 放在 Buildroot 源码之外 |
+| `BR2_EXTERNAL` | 外部树机制，把自定义包、节点/机型配置、overlay 放在 Buildroot 源码之外 |
 | package（包） | Buildroot 中描述一个软件如何下载、编译、安装的目录与 `.mk` 文件 |
 | `generic-package` | 包基础设施之一，适用于自带 Makefile 的项目 |
 | `autotools-package` | 适用于 autoconf/automake 项目的包基础设施 |
@@ -18,7 +18,7 @@
 | `output/host/` | 交叉工具链与宿主工具 |
 | `output/staging/` | 目标 sysroot，供编译依赖使用 |
 | `output/target/` | 根文件系统暂存树，最终打包进镜像 |
-| `output/images/` | 最终产物：内核、DTB、rootfs、磁盘镜像 |
+| `output/images/` | 最终产物：内核、rootfs、磁盘镜像（跨架构移植时才有 DTB） |
 | `BR2_DL_DIR` | 所有包源码的下载缓存目录 |
 | `BR2_REPRODUCIBLE` | 打开后尽量消除时间戳等不确定因素，改善可复现性 |
 | post-build 脚本 | 在根文件系统生成后、打包前执行的自定义脚本 |
@@ -49,7 +49,11 @@
 | 术语 | 说明 |
 | --- | --- |
 | bzImage / zImage / Image | 不同架构与压缩形态的内核镜像 |
-| DTS / DTB | 设备树源文件与编译后的二进制，描述硬件拓扑 |
+| UEFI | x86_64 节点的固件接口，从 ESP 加载启动器与内核 |
+| ESP | GPT 磁盘上的 EFI 系统分区（FAT），存放 bootloader、内核与 initramfs |
+| GRUB / systemd-boot | x86_64 节点常用的启动器；U-Boot 主要用于 ARM/RISC-V 板卡 |
+| ACPI | x86_64 的硬件描述方式，对应 ARM/RISC-V 上的设备树 |
+| DTS / DTB | 设备树源文件与编译后的二进制，描述硬件拓扑；跨架构移植时需要 |
 | 内核命令行（cmdline） | 启动时传给内核的参数，如 `root=`、`console=` |
 | initramfs | 启动早期加载到内存的临时根文件系统，用于挂载真实根 |
 | init | 用户空间第一个进程，BusyBox init 或 systemd |
@@ -69,7 +73,7 @@
 | genimage | 根据配置生成磁盘镜像的宿主工具 |
 | 分区表 | 磁盘上描述分区位置与类型的结构（MBR/GPT） |
 | PARTUUID | 分区的唯一标识，可用于稳定的 `root=` 参数 |
-| squashfs | 只读压缩文件系统，常用于固件 |
+| squashfs | 只读压缩文件系统，常用于只读根与固件 |
 | overlayfs | 联合文件系统，可在只读底层上叠加可写层 |
 | 只读根 | 根文件系统以只读方式挂载，运行时数据写入 tmpfs 或独立分区 |
 | live ISO | 可直接从 U 盘/光盘启动、不安装即可运行的系统镜像 |
@@ -78,7 +82,7 @@
 
 | 术语 | 说明 |
 | --- | --- |
-| Yocto / Poky | 元数据驱动的嵌入式构建系统，Poky 是其参考发行版 |
+| Yocto / Poky | 元数据驱动、面向嵌入式与产品化的构建系统，Poky 是其参考发行版 |
 | OpenEmbedded | Yocto 使用的配方（recipe）与层（layer）生态 |
 | LFS | Linux From Scratch，从源码手工构建系统的教学项目 |
 | live-build | Debian 的可启动镜像构建工具 |

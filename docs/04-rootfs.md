@@ -47,7 +47,7 @@ System configuration
 
 - 资源受限、启动要快 → BusyBox init + devtmpfs（或按需加 mdev）。
 - 需要 D-Bus、日志、服务依赖管理 → systemd。
-- 基线 `qemu_x86_64_defconfig` 没有选 mdev，`/dev` 是 devtmpfs only；要 mdev 得自己开。
+- 验证基线 `qemu_x86_64_defconfig` 没有选 mdev，`/dev` 是 devtmpfs only；要 mdev 得自己开。
 
 关于 systemd：
 
@@ -264,9 +264,9 @@ post-build 脚本可用的环境变量包括 `TARGET_DIR`、`BINARIES_DIR`、`HO
 
 需要给单个阶段单独传参时，用对应的 `BR2_ROOTFS_POST_BUILD_SCRIPT_ARGS`、`BR2_ROOTFS_POST_FAKEROOT_SCRIPT_ARGS`、`BR2_ROOTFS_POST_IMAGE_SCRIPT_ARGS`，它们会追加在通用的 `BR2_ROOTFS_POST_SCRIPT_ARGS` 之后。
 
-## 6. 只读根
+## 6. 只读根（节点 OS 的基线）
 
-目标：根文件系统以只读挂载，运行时数据写入 tmpfs。
+目标：根文件系统以只读挂载，运行时数据写入 tmpfs。这是不可变节点 OS 的起点；A/B 分区、squashfs 只读镜像与升级代理属于后续镜像与更新层，见 [05-boot-image.md](05-boot-image.md)。
 
 ```text
 System configuration
