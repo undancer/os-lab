@@ -1,0 +1,45 @@
+VERSION 0.8
+
+ARG --global BUILDROOT_VERSION=2025.02.20
+ARG --global BUILDROOT_SHA256=fa79fa606387b3d485a6cfd30eb2302b2cc30775ffb668f2a1269ff4c9674b6b
+ARG --global ALPINE_IMAGE=alpine:3.20
+ARG --global BUILDROOT_IMAGE=alpine:3.20
+
+toolchain:
+    FROM ${BUILDROOT_IMAGE}
+    ENV FORCE_UNSAFE_CONFIGURE=1
+    RUN apk add --no-cache \
+            bash bc binutils bison bzip2 cpio coreutils file findutils flex gawk grep gzip \
+            build-base ncurses-dev perl python3 rsync tar unzip wget which patch git xz \
+            ca-certificates linux-headers sed openssl-dev elfutils-dev
+    WORKDIR /work
+
+rootfs:
+    FROM +toolchain
+    COPY --pass-args ../buildroot+source/buildroot.tar.xz /tmp/buildroot.tar.xz
+    CACHE --id=buildroot-dl-${BUILDROOT_VERSION} --sharing shared /buildroot-dl
+    CACHE --id=buildroot-out-rootfs-alpine320-noelf-${BUILDROOT_VERSION} /buildroot-out
+    RUN mkdir -p /buildroot /buildroot-out /buildroot-dl /out \
+        && tar -xJf /tmp/buildroot.tar.xz -C /buildroot --strip-components=1 \
+        && cd /buildroot \
+        && make O=/buildroot-out BR2_DL_DIR=/buildroot-dl qemu_x86_64_defconfig \
+        && sed -i \
+             -e 's/^BR2_LINUX_KERNEL=y/# BR2_LINUX_KERNEL is not set/' \
+             -e 's/^BR2_PACKAGE_HOST_QEMU=y/# BR2_PACKAGE_HOST_QEMU is not set/' \
+             -e 's/^BR2_ROOTFS_POST_IMAGE_SCRIPT=.*/# BR2_ROOTFS_POST_IMAGE_SCRIPT is not set/' \
+             /buildroot-out/.config \
+        && printf 'BR2_TARGET_ROOTFS_TAR=y\nBR2_TARGET_ROOTFS_TAR_GZIP=y\n' >> /buildroot-out/.config \
+        && make O=/buildroot-out BR2_DL_DIR=/buildroot-dl olddefconfig \
+        && make O=/buildroot-out BR2_DL_DIR=/buildroot-dl \
+        && cp /buildroot-out/images/rootfs.tar.gz /out/rootfs.tar.gz \
+        && cd /out \
+        && { \
+             echo "name=rootfs"; \
+             echo "version=2025.02.20"; \
+             echo "buildroot=${BUILDROOT_VERSION}"; \
+             echo "format=tar-gzip"; \
+             echo "size=$(stat -c%s rootfs.tar.gz)"; \
+             echo "sha256=$(sha256sum rootfs.tar.gz | cut -d' ' -f1)"; \
+           } > rootfs.manifest
+    SAVE ARTIFACT /out/rootfs.tar.gz /rootfs.tar.gz AS LOCAL out/rootfs.tar.gz
+    SAVE ARTIFACT /out/rootfs.manifest /rootfs.manifest AS LOCAL out/rootfs.manifest

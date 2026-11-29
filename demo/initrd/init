@@ -1,0 +1,4 @@
+#!/bin/sh
+# 契约 demo 的 initrd 入口；镜像不启动，仅用于验证打包产物。
+echo "oslab demo initrd"
+exec /bin/sh

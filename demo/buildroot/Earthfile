@@ -1,0 +1,59 @@
+VERSION 0.8
+
+ARG --global BUILDROOT_VERSION=2025.02.20
+ARG --global BUILDROOT_SHA256=fa79fa606387b3d485a6cfd30eb2302b2cc30775ffb668f2a1269ff4c9674b6b
+ARG --global ALPINE_IMAGE=alpine:3.20
+
+# 单独一层缓存 Buildroot 指定版本；版本或校验和变化时该层失效。
+source:
+    FROM ${ALPINE_IMAGE}
+    RUN apk add --no-cache curl xz tar ca-certificates
+    RUN mkdir -p /out \
+        && curl -fsSL --retry 3 -o /tmp/buildroot.tar.xz \
+           "https://buildroot.org/downloads/buildroot-${BUILDROOT_VERSION}.tar.xz" \
+        && echo "${BUILDROOT_SHA256}  /tmp/buildroot.tar.xz" | sha256sum -c - \
+        && cp /tmp/buildroot.tar.xz /out/buildroot.tar.xz
+    SAVE ARTIFACT /out/buildroot.tar.xz /buildroot.tar.xz
+
+# 最小验证：只让 Buildroot 在容器里跑一个 host 工具，快速确认工具链环境可用。
+smoke:
+    FROM ${ALPINE_IMAGE}
+    ENV FORCE_UNSAFE_CONFIGURE=1
+    RUN apk add --no-cache \
+            bash bc binutils bison bzip2 cpio coreutils file findutils flex gawk grep gzip \
+            build-base ncurses-dev perl python3 rsync tar unzip wget which patch git xz \
+            ca-certificates linux-headers sed openssl-dev elfutils-dev
+    COPY --pass-args +source/buildroot.tar.xz /tmp/buildroot.tar.xz
+    RUN mkdir -p /buildroot /out \
+        && tar -xJf /tmp/buildroot.tar.xz -C /buildroot --strip-components=1 \
+        && cd /buildroot \
+        && make O=/out qemu_x86_64_defconfig \
+        && make O=/out host-tar \
+        && cp /out/host/bin/tar /out/host-tar \
+        && cd /out \
+        && { \
+             echo "name=buildroot-smoke"; \
+             echo "buildroot=${BUILDROOT_VERSION}"; \
+             echo "artifact=host-tar"; \
+             echo "size=$(stat -c%s host-tar)"; \
+             echo "sha256=$(sha256sum host-tar | cut -d' ' -f1)"; \
+           } > smoke.manifest
+    SAVE ARTIFACT /out/host-tar /host-tar AS LOCAL out/host-tar
+    SAVE ARTIFACT /out/smoke.manifest /smoke.manifest AS LOCAL out/smoke.manifest
+
+# 最快验证：只生成 Buildroot 配置并保存 config 与 kconfig 二进制。
+config:
+    FROM ${ALPINE_IMAGE}
+    ENV FORCE_UNSAFE_CONFIGURE=1
+    RUN apk add --no-cache bash bc binutils bzip2 cpio coreutils file findutils gawk grep gzip \
+            build-base ncurses-dev perl python3 rsync tar unzip wget which patch git xz \
+            ca-certificates linux-headers sed
+    COPY --pass-args +source/buildroot.tar.xz /tmp/buildroot.tar.xz
+    RUN mkdir -p /buildroot /out \
+        && tar -xJf /tmp/buildroot.tar.xz -C /buildroot --strip-components=1 \
+        && cd /buildroot \
+        && make O=/out qemu_x86_64_defconfig \
+        && cp /out/.config /out/qemu_x86_64.config \
+        && cp /out/build/buildroot-config/conf /out/buildroot-conf
+    SAVE ARTIFACT /out/qemu_x86_64.config /qemu_x86_64.config AS LOCAL out/qemu_x86_64.config
+    SAVE ARTIFACT /out/buildroot-conf /buildroot-conf AS LOCAL out/buildroot-conf

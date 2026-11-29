@@ -1,0 +1,14 @@
+VERSION 0.8
+
+ARG --global BUILDROOT_VERSION=2025.02.20
+ARG --global BUILDROOT_SHA256=fa79fa606387b3d485a6cfd30eb2302b2cc30775ffb668f2a1269ff4c9674b6b
+ARG --global ALPINE_IMAGE=alpine:3.20
+ARG --global BUILDROOT_IMAGE=alpine:3.20
+
+all:
+    BUILD --pass-args ./buildroot+source
+    BUILD --pass-args ./kernel+kernel
+    BUILD --pass-args ./initrd+initrd
+    BUILD --pass-args ./rootfs+rootfs
+    BUILD --pass-args ./images+images
+    BUILD --pass-args ./images+verify

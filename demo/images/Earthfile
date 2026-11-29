@@ -1,0 +1,61 @@
+VERSION 0.8
+
+ARG --global BUILDROOT_VERSION=2025.02.20
+ARG --global ALPINE_IMAGE=alpine:3.20
+
+toolchain:
+    FROM ${ALPINE_IMAGE}
+    RUN apk add --no-cache e2fsprogs tar gzip coreutils findutils
+    WORKDIR /work
+
+images:
+    FROM +toolchain
+    COPY --pass-args ../kernel+kernel/bzImage /inputs/bzImage
+    COPY --pass-args ../kernel+kernel/kernel.manifest /inputs/kernel.manifest
+    COPY --pass-args ../initrd+initrd/initrd.cpio.gz /inputs/initrd.cpio.gz
+    COPY --pass-args ../initrd+initrd/initrd.manifest /inputs/initrd.manifest
+    COPY --pass-args ../rootfs+rootfs/rootfs.tar.gz /inputs/rootfs.tar.gz
+    COPY --pass-args ../rootfs+rootfs/rootfs.manifest /inputs/rootfs.manifest
+    RUN mkdir -p /stage /out \
+        && tar -xzf /inputs/rootfs.tar.gz -C /stage \
+        && mkdir -p /stage/boot \
+        && cp /inputs/bzImage /stage/boot/bzImage \
+        && cp /inputs/initrd.cpio.gz /stage/boot/initrd.cpio.gz \
+        && truncate -s 128M /out/disk.img \
+        && mke2fs -q -t ext4 -F -U 11111111-2222-3333-4444-555555555555 \
+               -d /stage /out/disk.img \
+        && cd /inputs \
+        && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+               -czf /out/bundle.tar.gz \
+               bzImage kernel.manifest \
+               initrd.cpio.gz initrd.manifest \
+               rootfs.tar.gz rootfs.manifest \
+        && cd /out \
+        && { \
+             echo "name=images"; \
+             echo "version=0.0.1-demo"; \
+             echo "buildroot=${BUILDROOT_VERSION}"; \
+             echo "disk=disk.img size=$(stat -c%s disk.img) sha256=$(sha256sum disk.img | cut -d' ' -f1)"; \
+             echo "bundle=bundle.tar.gz size=$(stat -c%s bundle.tar.gz) sha256=$(sha256sum bundle.tar.gz | cut -d' ' -f1)"; \
+           } > images.manifest
+    SAVE ARTIFACT /out/disk.img /disk.img AS LOCAL out/disk.img
+    SAVE ARTIFACT /out/bundle.tar.gz /bundle.tar.gz AS LOCAL out/bundle.tar.gz
+    SAVE ARTIFACT /out/images.manifest /images.manifest AS LOCAL out/images.manifest
+
+verify:
+    FROM +images
+    RUN set -eu; \
+        test -s /inputs/bzImage; \
+        test "$(stat -c%s /inputs/bzImage)" -gt 1000000; \
+        test -s /inputs/initrd.cpio.gz; \
+        test -s /inputs/rootfs.tar.gz; \
+        tar -tzf /inputs/rootfs.tar.gz | grep -q 'bin/busybox'; \
+        test "$(sha256sum /inputs/bzImage | cut -d' ' -f1)" = "$(sed -n 's/^sha256=//p' /inputs/kernel.manifest)"; \
+        test "$(sha256sum /inputs/initrd.cpio.gz | cut -d' ' -f1)" = "$(sed -n 's/^sha256=//p' /inputs/initrd.manifest)"; \
+        test "$(sha256sum /inputs/rootfs.tar.gz | cut -d' ' -f1)" = "$(sed -n 's/^sha256=//p' /inputs/rootfs.manifest)"; \
+        test -s /out/disk.img; \
+        test -s /out/bundle.tar.gz; \
+        for f in bzImage initrd.cpio.gz rootfs.tar.gz; do \
+            tar -tzf /out/bundle.tar.gz | grep -qx "$f"; \
+        done; \
+        echo "contracts ok"

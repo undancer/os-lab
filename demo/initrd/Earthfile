@@ -1,0 +1,30 @@
+VERSION 0.8
+
+ARG --global ALPINE_IMAGE=alpine:3.20
+
+toolchain:
+    FROM ${ALPINE_IMAGE}
+    RUN apk add --no-cache cpio gzip findutils coreutils
+    WORKDIR /work
+
+initrd:
+    FROM +toolchain
+    COPY init /work/init
+    RUN mkdir -p /stage/bin /stage/dev /stage/proc /stage/sys /out \
+        && cp /work/init /stage/init \
+        && chmod 0755 /stage/init \
+        && find /stage -exec touch -h -d @0 {} + \
+        && cd /stage \
+        && find . -mindepth 1 -print0 \
+           | cpio --null -o -H newc 2>/dev/null \
+           | gzip -9n > /out/initrd.cpio.gz \
+        && cd /out \
+        && { \
+             echo "name=initrd"; \
+             echo "version=0.0.1-demo"; \
+             echo "format=newc-cpio-gzip"; \
+             echo "size=$(stat -c%s initrd.cpio.gz)"; \
+             echo "sha256=$(sha256sum initrd.cpio.gz | cut -d' ' -f1)"; \
+           } > initrd.manifest
+    SAVE ARTIFACT /out/initrd.cpio.gz /initrd.cpio.gz AS LOCAL out/initrd.cpio.gz
+    SAVE ARTIFACT /out/initrd.manifest /initrd.manifest AS LOCAL out/initrd.manifest

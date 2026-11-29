@@ -1,0 +1,119 @@
+#!/bin/sh
+# earthw — demo 的薄封装：把模块 target 映射成子命令，统一注入基础镜像参数。
+# 用法: ./earthw <all|kernel|initrd|rootfs|images|verify|clean|help> [earth 参数...]
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ALPINE_IMAGE=${ALPINE_IMAGE:-alpine:3.20}
+EARTH_FLAGS=${EARTH_FLAGS:-}
+BUILDROOT_ARG=
+if [ -n "${BUILDROOT_VERSION:-}" ]; then
+    BUILDROOT_ARG="--BUILDROOT_VERSION=$BUILDROOT_VERSION"
+fi
+if [ -n "${BUILDROOT_SHA256:-}" ]; then
+    BUILDROOT_ARG="$BUILDROOT_ARG --BUILDROOT_SHA256=$BUILDROOT_SHA256"
+fi
+
+usage() {
+    cat <<'EOF'
+用法: earthw <命令> [参数...]
+
+命令:
+  all       构建全部模块并执行契约校验
+  kernel    只构建 kernel/out
+  initrd    只构建 initrd/out
+  rootfs    只构建 rootfs/out
+  images    只构建 images/out
+  verify    只执行 images+verify
+  clean     删除各模块 out/ 与 .tmp-earth-out
+  help      显示本帮助
+
+环境变量:
+  EARTH_BIN      earth 可执行文件；不设置时依次查找 PATH、~/.local/bin、~/.earth/bin
+  ALPINE_IMAGE   基础镜像，默认 alpine:3.20
+  BUILDROOT_VERSION  Buildroot 版本，默认 2025.02.20
+  BUILDROOT_SHA256   Buildroot tarball 的 sha256；换版本时需要一起改
+  EARTH_FLAGS    传给 earth 的全局参数，例如 --ci
+
+示例:
+  ./earthw all
+  ALPINE_IMAGE=docker.1ms.run/library/alpine:3.20 ./earthw all
+  EARTH_FLAGS=--ci ./earthw verify
+EOF
+}
+
+resolve_earth() {
+    if [ -n "${EARTH_BIN:-}" ]; then
+        if command -v "$EARTH_BIN" >/dev/null 2>&1; then
+            command -v "$EARTH_BIN"
+            return 0
+        fi
+        if [ -x "$EARTH_BIN" ]; then
+            printf '%s\n' "$EARTH_BIN"
+            return 0
+        fi
+        return 1
+    fi
+
+    if command -v earth >/dev/null 2>&1; then
+        command -v earth
+        return 0
+    fi
+
+    for candidate in \
+        "$HOME/.local/bin/earth" \
+        "$HOME/.earth/bin/earth" \
+        "$HOME/bin/earth" \
+        "$ROOT/tools/earth"
+    do        if [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+die_missing_earth() {
+    echo "错误: 找不到 earth 可执行文件。" >&2
+    if [ -n "${EARTH_BIN:-}" ]; then
+        echo "  EARTH_BIN 指向的路径不存在或不可执行: $EARTH_BIN" >&2
+    fi
+    echo "  安装 EarthBuild: https://docs.earthbuild.dev/install" >&2
+    echo "  或指定路径: EARTH_BIN=/path/to/earth ./earthw <command>" >&2
+    exit 127
+}
+
+run() {
+    dir=$1
+    target=$2
+    shift 2
+    bin=$(resolve_earth) || die_missing_earth
+    cd "$ROOT/$dir"
+    # shellcheck disable=SC2086
+    exec "$bin" $EARTH_FLAGS "$target" "--ALPINE_IMAGE=$ALPINE_IMAGE" $BUILDROOT_ARG "$@"
+}
+
+cmd=${1:-help}
+if [ $# -gt 0 ]; then
+    shift
+fi
+
+case "$cmd" in
+    all)    run . +all "$@" ;;
+    kernel) run kernel +kernel "$@" ;;
+    initrd) run initrd +initrd "$@" ;;
+    rootfs) run rootfs +rootfs "$@" ;;
+    images) run images +images "$@" ;;
+    verify) run images +verify "$@" ;;
+    clean)
+        rm -rf "$ROOT"/*/out "$ROOT/.tmp-earth-out"
+        echo "cleaned: */out .tmp-earth-out"
+        ;;
+    help|--help|-h) usage ;;
+    *)
+        echo "未知命令: $cmd" >&2
+        usage >&2
+        exit 2
+        ;;
+esac

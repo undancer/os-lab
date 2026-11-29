@@ -1,0 +1,44 @@
+VERSION 0.8
+
+ARG --global BUILDROOT_VERSION=2025.02.20
+ARG --global BUILDROOT_SHA256=fa79fa606387b3d485a6cfd30eb2302b2cc30775ffb668f2a1269ff4c9674b6b
+ARG --global ALPINE_IMAGE=alpine:3.20
+ARG --global BUILDROOT_IMAGE=alpine:3.20
+
+toolchain:
+    FROM ${BUILDROOT_IMAGE}
+    ENV FORCE_UNSAFE_CONFIGURE=1
+    RUN apk add --no-cache \
+            bash bc binutils bison bzip2 cpio coreutils file findutils flex gawk grep gzip \
+            build-base ncurses-dev perl python3 rsync tar unzip wget which patch git xz \
+            ca-certificates linux-headers sed openssl-dev elfutils-dev
+    WORKDIR /work
+
+kernel:
+    FROM +toolchain
+    COPY --pass-args ../buildroot+source/buildroot.tar.xz /tmp/buildroot.tar.xz
+    CACHE --id=buildroot-dl-${BUILDROOT_VERSION} --sharing shared /buildroot-dl
+    CACHE --id=buildroot-out-kernel-alpine320-noelf-${BUILDROOT_VERSION} /buildroot-out
+    RUN mkdir -p /buildroot /buildroot-out /buildroot-dl /out \
+        && tar -xJf /tmp/buildroot.tar.xz -C /buildroot --strip-components=1 \
+        && cd /buildroot \
+        && make O=/buildroot-out BR2_DL_DIR=/buildroot-dl qemu_x86_64_defconfig \
+        && sed -i \
+             -e 's/^BR2_TARGET_ROOTFS_EXT2=y/# BR2_TARGET_ROOTFS_EXT2 is not set/' \
+             -e 's/^BR2_PACKAGE_HOST_QEMU=y/# BR2_PACKAGE_HOST_QEMU is not set/' \
+             -e 's/^BR2_LINUX_KERNEL_NEEDS_HOST_LIBELF=y/# BR2_LINUX_KERNEL_NEEDS_HOST_LIBELF is not set/' \
+             /buildroot-out/.config \
+        && make O=/buildroot-out BR2_DL_DIR=/buildroot-dl olddefconfig \
+        && make O=/buildroot-out BR2_DL_DIR=/buildroot-dl linux \
+        && cp /buildroot-out/images/bzImage /out/bzImage \
+        && cd /out \
+        && { \
+             echo "name=kernel"; \
+             echo "version=6.12.27"; \
+             echo "buildroot=${BUILDROOT_VERSION}"; \
+             echo "format=bzImage"; \
+             echo "size=$(stat -c%s bzImage)"; \
+             echo "sha256=$(sha256sum bzImage | cut -d' ' -f1)"; \
+           } > kernel.manifest
+    SAVE ARTIFACT /out/bzImage /bzImage AS LOCAL out/bzImage
+    SAVE ARTIFACT /out/kernel.manifest /kernel.manifest AS LOCAL out/kernel.manifest
