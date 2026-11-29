@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '可选 tag；留空则使用触发 ref（例如 main）'
+        description: '可选 tag；留空则使用触发 ref 构建 latest（不创建 release）'
         required: false
         default: ''
         type: string
@@ -23,7 +23,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.tag }}
-      SHORT_SHA: ${{ github.sha }}
     steps:
       - name: Validate tag when provided
         if: env.TAG != ''
@@ -37,7 +36,7 @@ jobs:
 
       - name: Resolve release name
         run: |
-          NAME="${TAG:-${SHORT_SHA:0:7}}"
+          NAME="${TAG:-latest}"
           echo "NAME=${NAME}" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
@@ -86,6 +85,7 @@ jobs:
 
   release:
     needs: build
+    if: github.event_name != 'workflow_dispatch' || inputs.tag != ''
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -94,13 +94,7 @@ jobs:
       attestations: write
     env:
       TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.tag }}
-      SHORT_SHA: ${{ github.sha }}
     steps:
-      - name: Resolve release name
-        run: |
-          NAME="${TAG:-${SHORT_SHA:0:7}}"
-          echo "NAME=${NAME}" >> "$GITHUB_ENV"
-
       - uses: actions/download-artifact@v8
         with:
           pattern: images-*
@@ -124,16 +118,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -n "$TAG" ]; then
-            gh release create "$TAG" \
-              --verify-tag \
-              --draft \
-              --generate-notes \
-              release/*.tar.gz release/SHA256SUMS
-          else
-            gh release create "$NAME" \
-              --target "$SHORT_SHA" \
-              --draft \
-              --generate-notes \
-              release/*.tar.gz release/SHA256SUMS
-          fi
+          gh release create "$TAG" \
+            --verify-tag \
+            --draft \
+            --generate-notes \
+            release/*.tar.gz release/SHA256SUMS
