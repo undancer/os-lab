@@ -80,3 +80,9 @@
 | NixOS | 基于 Nix 的声明式 Linux 发行版，支持系统代际回滚 |
 | OpenWrt | 面向路由器与网络设备的发行版与构建系统 |
 | apk | Alpine 的包管理器 |
+| k3os | Rancher 发起的 k3s 专用 OS，已停止维护，由 Elemental 接替 |
+| dapper | Rancher 的容器化构建包装器，k3os 的 Makefile 目标都经由它执行 |
+| 不可变 OS（immutable OS） | 根文件系统只读、系统更新以整镜像或 A/B 分区切换完成的系统 |
+| A/B 更新 | 保留两份系统分区，更新写入备用分区，启动成功后再切换 |
+| Ignition / Butane | Fedora CoreOS、Flatcar 等的声明式首次启动配置格式与生成工具 |
+| air-gap 镜像 | 离线预置的容器镜像包，k3s 放在 `/var/lib/rancher/k3s/agent/images/` 下使用 |
