@@ -6,13 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '可选 tag；留空则使用触发 ref 构建 latest（不创建 release）'
+        description: '可选 tag；留空则构建 latest（不创建 release）'
         required: false
         default: ''
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -21,6 +20,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     env:
       TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.tag }}
     steps:
@@ -30,56 +31,104 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
-            echo "::error::tag ${TAG} 不存在；留空 tag 才会使用触发 ref（例如 main）"
+            echo "::error::tag ${TAG} 不存在；留空 tag 才会构建 latest"
             exit 1
           fi
 
-      - name: Resolve release name
-        run: |
-          NAME="${TAG:-latest}"
-          echo "NAME=${NAME}" >> "$GITHUB_ENV"
-
-      - uses: actions/checkout@v7
+      - name: Checkout
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
 
       - uses: earthbuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
         with:
           version: v0.8.20
 
-      - name: Build demo images
+      - name: Build kernel
         working-directory: demo
-        run: earth --ci --output +all
+        run: earth --ci --output ./kernel+kernel
 
-      - name: Collect artifacts
+      - name: Verify and checksum kernel
         run: |
           set -euo pipefail
-          mkdir -p stage dist
-          for m in kernel initrd rootfs images; do
-            cp -a "demo/$m/out" "stage/$m"
-          done
-          {
-            echo "name=demo"
-            echo "tag=${NAME}"
-            echo "target=demo/+all"
-            echo "repo=${GITHUB_REPOSITORY}@${GITHUB_SHA}"
-            echo "run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-            echo "earth=$(earth --version | head -n1)"
-            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          } > stage/BUILD-INFO
-          cd stage
-          find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS
+          out=demo/kernel/out
+          test -s "$out/bzImage"
+          test "$(stat -c%s "$out/bzImage")" -gt 1000000
+          test "$(sha256sum "$out/bzImage" | cut -d' ' -f1)" = "$(sed -n 's/^sha256=//p' "$out/kernel.manifest")"
+          (cd "$out" && sha256sum bzImage kernel.manifest > SHA256SUMS)
 
-      - name: Package
-        run: |
-          set -euo pipefail
-          tar -C stage -czf "dist/oslab-${NAME}-demo.tar.gz" .
-          (cd dist && sha256sum oslab-*.tar.gz > SHA256SUMS)
-
-      - uses: actions/upload-artifact@v7
+      - name: Upload kernel
+        uses: actions/upload-artifact@v7
         with:
-          name: images-demo
-          path: dist/
+          name: kernel
+          path: demo/kernel/out/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build initrd
+        working-directory: demo
+        run: earth --ci --output ./initrd+initrd
+
+      - name: Verify and checksum initrd
+        run: |
+          set -euo pipefail
+          out=demo/initrd/out
+          test -s "$out/initrd.cpio.gz"
+          test "$(sha256sum "$out/initrd.cpio.gz" | cut -d' ' -f1)" = "$(sed -n 's/^sha256=//p' "$out/initrd.manifest")"
+          (cd "$out" && sha256sum initrd.cpio.gz initrd.manifest > SHA256SUMS)
+
+      - name: Upload initrd
+        uses: actions/upload-artifact@v7
+        with:
+          name: initrd
+          path: demo/initrd/out/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build rootfs
+        working-directory: demo
+        run: earth --ci --output ./rootfs+rootfs
+
+      - name: Verify and checksum rootfs
+        run: |
+          set -euo pipefail
+          out=demo/rootfs/out
+          test -s "$out/rootfs.tar.gz"
+          tar -tzf "$out/rootfs.tar.gz" | grep -q 'bin/busybox'
+          test "$(sha256sum "$out/rootfs.tar.gz" | cut -d' ' -f1)" = "$(sed -n 's/^sha256=//p' "$out/rootfs.manifest")"
+          (cd "$out" && sha256sum rootfs.tar.gz rootfs.manifest > SHA256SUMS)
+
+      - name: Upload rootfs
+        uses: actions/upload-artifact@v7
+        with:
+          name: rootfs
+          path: demo/rootfs/out/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build images
+        working-directory: demo
+        run: earth --ci --output ./images+images
+
+      - name: Verify and checksum images
+        run: |
+          set -euo pipefail
+          out=demo/images/out
+          test -s "$out/disk.img"
+          test -s "$out/bundle.tar.gz"
+          for f in bzImage initrd.cpio.gz rootfs.tar.gz; do
+            tar -tzf "$out/bundle.tar.gz" | grep -qx "$f"
+          done
+          test "$(sha256sum "$out/disk.img" | cut -d' ' -f1)" = "$(sed -n 's/^disk=.*sha256=//p' "$out/images.manifest")"
+          test "$(sha256sum "$out/bundle.tar.gz" | cut -d' ' -f1)" = "$(sed -n 's/^bundle=.*sha256=//p' "$out/images.manifest")"
+          (cd "$out" && sha256sum disk.img bundle.tar.gz images.manifest > SHA256SUMS)
+
+      - name: Upload images
+        uses: actions/upload-artifact@v7
+        with:
+          name: images
+          path: demo/images/out/
           if-no-files-found: error
           retention-days: 14
 
@@ -97,21 +146,35 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: images-*
-          path: dist
+          pattern: '*'
+          path: artifacts
 
-      - name: Merge and verify
+      - name: Verify each artifact
         run: |
           set -euo pipefail
-          mkdir -p release
-          cp dist/images-*/*.tar.gz release/
-          cat dist/images-*/SHA256SUMS > release/SHA256SUMS
-          (cd release && sha256sum -c SHA256SUMS)
+          for d in artifacts/*/; do
+            echo "checking ${d}"
+            (cd "$d" && sha256sum -c SHA256SUMS)
+          done
+
+      - name: Merge artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p stage dist
+          for a in kernel initrd rootfs images; do
+            test -d "artifacts/$a"
+            mkdir -p "stage/$a"
+            cp -a "artifacts/$a/." "stage/$a/"
+            rm -f "stage/$a/SHA256SUMS"
+          done
+          (cd stage && find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS)
+          tar -C stage -czf "dist/oslab-${TAG}-demo.tar.gz" .
+          (cd dist && sha256sum oslab-*.tar.gz > SHA256SUMS)
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: 'release/*.tar.gz'
+          subject-path: 'dist/*.tar.gz'
 
       - name: Create draft release
         env:
@@ -122,4 +185,4 @@ jobs:
             --verify-tag \
             --draft \
             --generate-notes \
-            release/*.tar.gz release/SHA256SUMS
+            dist/*.tar.gz dist/SHA256SUMS
