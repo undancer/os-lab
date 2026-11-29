@@ -106,10 +106,10 @@ qemu-system-riscv64 --version   # 若安装了 qemu-system-misc
 多次重建时 ccache 能显著减少重复编译。Buildroot 内建支持：
 
 ```text
-Target options -> Enable compiler cache (BR2_CCACHE)
+Build options -> Enable compiler cache (BR2_CCACHE)
 ```
 
-宿主需要安装 ccache（`sudo apt install ccache`）。第 02 章会说明如何写进 defconfig。
+打开后 Buildroot 会自己构建 `host-ccache`（不需要宿主另装 ccache），缓存默认在 `$HOME/.buildroot-ccache`，可用 `BR2_CCACHE_DIR` 改位置。第 02 章会说明如何写进 defconfig。
 
 ## 5. 目录约定
 
