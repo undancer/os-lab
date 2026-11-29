@@ -13,17 +13,22 @@ on:
 
 permissions: {}
 
+env:
+  TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.tag }}
+  CACHE_IMAGE: ghcr.io/${{ github.repository }}/os-lab-earthly-cache:${{ github.sha }}
+
 concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  build:
+  # 只做一次公共前置：Buildroot 源码下载/校验、各产物工具链。
+  # 结果通过 Earthly 远程缓存镜像共享给后续 job（GitHub 托管 runner 之间无法共享本地缓存）。
+  prepare:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    env:
-      TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.tag }}
+      packages: write
     steps:
       - name: Validate tag when provided
         if: env.TAG != ''
@@ -45,9 +50,43 @@ jobs:
         with:
           version: v0.8.20
 
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Warm shared Earthly cache
+        working-directory: demo
+        run: |
+          earth --ci --push --max-remote-cache --remote-cache="$CACHE_IMAGE" +prepare
+
+  kernel:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - uses: earthbuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
+        with:
+          version: v0.8.20
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
       - name: Build kernel
         working-directory: demo
-        run: earth --ci --output ./kernel+kernel
+        run: earth --ci --output --remote-cache="$CACHE_IMAGE" ./kernel+kernel
 
       - name: Verify and checksum kernel
         run: |
@@ -66,9 +105,32 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  initrd:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - uses: earthbuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
+        with:
+          version: v0.8.20
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
       - name: Build initrd
         working-directory: demo
-        run: earth --ci --output ./initrd+initrd
+        run: earth --ci --output --remote-cache="$CACHE_IMAGE" ./initrd+initrd
 
       - name: Verify and checksum initrd
         run: |
@@ -86,9 +148,32 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  rootfs:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - uses: earthbuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
+        with:
+          version: v0.8.20
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
       - name: Build rootfs
         working-directory: demo
-        run: earth --ci --output ./rootfs+rootfs
+        run: earth --ci --output --remote-cache="$CACHE_IMAGE" ./rootfs+rootfs
 
       - name: Verify and checksum rootfs
         run: |
@@ -107,9 +192,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  images:
+    needs: [kernel, initrd, rootfs]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - uses: earthbuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
+        with:
+          version: v0.8.20
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Download kernel
+        uses: actions/download-artifact@v8
+        with:
+          name: kernel
+          path: demo/images/inputs
+
+      - name: Download initrd
+        uses: actions/download-artifact@v8
+        with:
+          name: initrd
+          path: demo/images/inputs
+
+      - name: Download rootfs
+        uses: actions/download-artifact@v8
+        with:
+          name: rootfs
+          path: demo/images/inputs
+
       - name: Build images
         working-directory: demo
-        run: earth --ci --output ./images+images
+        run: earth --ci --output --remote-cache="$CACHE_IMAGE" ./images+assemble
 
       - name: Verify and checksum images
         run: |
@@ -133,7 +259,7 @@ jobs:
           retention-days: 14
 
   release:
-    needs: build
+    needs: [kernel, initrd, rootfs, images]
     if: github.event_name != 'workflow_dispatch' || inputs.tag != ''
     runs-on: ubuntu-24.04
     environment: release
@@ -141,8 +267,6 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    env:
-      TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.tag }}
     steps:
       - uses: actions/download-artifact@v8
         with:

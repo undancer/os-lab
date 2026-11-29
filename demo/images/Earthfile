@@ -16,28 +16,23 @@ images:
     COPY --pass-args ../initrd+initrd/initrd.manifest /inputs/initrd.manifest
     COPY --pass-args ../rootfs+rootfs/rootfs.tar.gz /inputs/rootfs.tar.gz
     COPY --pass-args ../rootfs+rootfs/rootfs.manifest /inputs/rootfs.manifest
-    RUN mkdir -p /stage /out \
-        && tar -xzf /inputs/rootfs.tar.gz -C /stage \
-        && mkdir -p /stage/boot \
-        && cp /inputs/bzImage /stage/boot/bzImage \
-        && cp /inputs/initrd.cpio.gz /stage/boot/initrd.cpio.gz \
-        && truncate -s 128M /out/disk.img \
-        && mke2fs -q -t ext4 -F -U 11111111-2222-3333-4444-555555555555 \
-               -d /stage /out/disk.img \
-        && cd /inputs \
-        && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-               -czf /out/bundle.tar.gz \
-               bzImage kernel.manifest \
-               initrd.cpio.gz initrd.manifest \
-               rootfs.tar.gz rootfs.manifest \
-        && cd /out \
-        && { \
-             echo "name=images"; \
-             echo "version=0.0.1-demo"; \
-             echo "buildroot=${BUILDROOT_VERSION}"; \
-             echo "disk=disk.img size=$(stat -c%s disk.img) sha256=$(sha256sum disk.img | cut -d' ' -f1)"; \
-             echo "bundle=bundle.tar.gz size=$(stat -c%s bundle.tar.gz) sha256=$(sha256sum bundle.tar.gz | cut -d' ' -f1)"; \
-           } > images.manifest
+    COPY assemble.sh /assemble.sh
+    RUN BUILDROOT_VERSION=${BUILDROOT_VERSION} sh /assemble.sh
+    SAVE ARTIFACT /out/disk.img /disk.img AS LOCAL out/disk.img
+    SAVE ARTIFACT /out/bundle.tar.gz /bundle.tar.gz AS LOCAL out/bundle.tar.gz
+    SAVE ARTIFACT /out/images.manifest /images.manifest AS LOCAL out/images.manifest
+
+# CI 并行流水线使用：kernel/initrd/rootfs 已由各自 job 构建并作为 artifact 下载到 inputs/。
+assemble:
+    FROM +toolchain
+    COPY inputs/bzImage /inputs/bzImage
+    COPY inputs/kernel.manifest /inputs/kernel.manifest
+    COPY inputs/initrd.cpio.gz /inputs/initrd.cpio.gz
+    COPY inputs/initrd.manifest /inputs/initrd.manifest
+    COPY inputs/rootfs.tar.gz /inputs/rootfs.tar.gz
+    COPY inputs/rootfs.manifest /inputs/rootfs.manifest
+    COPY assemble.sh /assemble.sh
+    RUN BUILDROOT_VERSION=${BUILDROOT_VERSION} sh /assemble.sh
     SAVE ARTIFACT /out/disk.img /disk.img AS LOCAL out/disk.img
     SAVE ARTIFACT /out/bundle.tar.gz /bundle.tar.gz AS LOCAL out/bundle.tar.gz
     SAVE ARTIFACT /out/images.manifest /images.manifest AS LOCAL out/images.manifest

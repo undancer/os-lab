@@ -5,6 +5,15 @@ ARG --global BUILDROOT_SHA256=fa79fa606387b3d485a6cfd30eb2302b2cc30775ffb668f2a1
 ARG --global ALPINE_IMAGE=alpine:3.20
 ARG --global BUILDROOT_IMAGE=alpine:3.20
 
+# 公共前置：Buildroot 源码与各产物的工具链。CI 的 prepare job 只构建这个目标，
+# 并通过 Earthly 远程缓存把结果共享给后续并行的产物 job。
+prepare:
+    BUILD --pass-args ./buildroot+source
+    BUILD --pass-args ./kernel+toolchain
+    BUILD --pass-args ./initrd+toolchain
+    BUILD --pass-args ./rootfs+toolchain
+    BUILD --pass-args ./images+toolchain
+
 all:
     BUILD --pass-args ./buildroot+source
     BUILD --pass-args ./kernel+kernel
