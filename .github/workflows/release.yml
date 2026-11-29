@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '已存在的 tag，例如 v0.0.1'
+        description: '可选 tag；留空则使用触发 ref（例如 main）'
         required: false
-        default: 'v0.0.1'
+        default: ''
         type: string
 
 permissions:
@@ -22,11 +22,27 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     env:
-      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.tag }}
+      SHORT_SHA: ${{ github.sha }}
     steps:
+      - name: Validate tag when provided
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::tag ${TAG} 不存在；留空 tag 才会使用触发 ref（例如 main）"
+            exit 1
+          fi
+
+      - name: Resolve release name
+        run: |
+          NAME="${TAG:-${SHORT_SHA:0:7}}"
+          echo "NAME=${NAME}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: earthbuild/actions-setup@f4d20223e70dbb43b5fc08c4d857ab9cf0dbf3ae # v2.2.0
         with:
@@ -45,7 +61,7 @@ jobs:
           done
           {
             echo "name=demo"
-            echo "tag=${TAG}"
+            echo "tag=${NAME}"
             echo "target=demo/+all"
             echo "repo=${GITHUB_REPOSITORY}@${GITHUB_SHA}"
             echo "run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -58,7 +74,7 @@ jobs:
       - name: Package
         run: |
           set -euo pipefail
-          tar -C stage -czf "dist/oslab-${TAG}-demo.tar.gz" .
+          tar -C stage -czf "dist/oslab-${NAME}-demo.tar.gz" .
           (cd dist && sha256sum oslab-*.tar.gz > SHA256SUMS)
 
       - uses: actions/upload-artifact@v7
@@ -77,8 +93,14 @@ jobs:
       id-token: write
       attestations: write
     env:
-      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.tag }}
+      SHORT_SHA: ${{ github.sha }}
     steps:
+      - name: Resolve release name
+        run: |
+          NAME="${TAG:-${SHORT_SHA:0:7}}"
+          echo "NAME=${NAME}" >> "$GITHUB_ENV"
+
       - uses: actions/download-artifact@v8
         with:
           pattern: images-*
@@ -102,8 +124,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" \
-            --verify-tag \
-            --draft \
-            --generate-notes \
-            release/*.tar.gz release/SHA256SUMS
+          if [ -n "$TAG" ]; then
+            gh release create "$TAG" \
+              --verify-tag \
+              --draft \
+              --generate-notes \
+              release/*.tar.gz release/SHA256SUMS
+          else
+            gh release create "$NAME" \
+              --target "$SHORT_SHA" \
+              --draft \
+              --generate-notes \
+              release/*.tar.gz release/SHA256SUMS
+          fi
